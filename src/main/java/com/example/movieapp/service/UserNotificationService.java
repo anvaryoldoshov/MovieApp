@@ -71,11 +71,21 @@ public class UserNotificationService {
      */
     @Transactional
     public int saveBroadcastToInbox(String type, String title, String body, String imageUrl, Long seriesId) {
-        return saveToInbox(userRepo.findAllIds(), type, title, body, imageUrl, seriesId);
+        return saveBroadcastToInbox(type, title, body, imageUrl, seriesId, null);
+    }
+
+    public int saveBroadcastToInbox(String type, String title, String body, String imageUrl, Long seriesId, String link) {
+        return saveToInbox(userRepo.findAllIds(), type, title, body, imageUrl, seriesId, link);
     }
 
     @Transactional
     public int saveToInbox(Collection<Long> userIds, String type, String title, String body, String imageUrl, Long seriesId) {
+        return saveToInbox(userIds, type, title, body, imageUrl, seriesId, null);
+    }
+
+    @Transactional
+    public int saveToInbox(Collection<Long> userIds, String type, String title, String body, String imageUrl,
+                           Long seriesId, String link) {
         String safeBody = body != null && body.length() > 1000 ? body.substring(0, 1000) : body;
         List<UserNotification> rows = userIds.stream()
                 .map(id -> UserNotification.builder()
@@ -85,6 +95,7 @@ public class UserNotificationService {
                         .body(safeBody)
                         .imageUrl(imageUrl)
                         .seriesId(seriesId)
+                        .link(link)
                         .read(false)
                         .build())
                 .toList();

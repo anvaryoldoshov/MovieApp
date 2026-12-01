@@ -16,6 +16,7 @@ public class UserNotificationDto {
     private String body;
     private String imageUrl;
     private Long seriesId;
+    private String link;
     private boolean read;
     private LocalDateTime createdAt;
 }

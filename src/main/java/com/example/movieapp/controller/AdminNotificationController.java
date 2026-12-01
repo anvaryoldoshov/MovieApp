@@ -63,6 +63,12 @@ public class AdminNotificationController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("message", "data maydoni noto'g'ri JSON formatda"));
         }
+        try {
+            extraData = normalizeLink(extraData);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+        String link = extraData != null ? extraData.get("link") : null;
 
         boolean targeted = seriesIds != null && !seriesIds.isEmpty();
         Set<Long> targetUserIds = null;
@@ -90,9 +96,9 @@ public class AdminNotificationController {
         try {
             savedToInbox = targeted
                     ? userNotificationService.saveToInbox(targetUserIds, "ADMIN_PUSH", title, body, imageUrl,
-                            parseSeriesId(extraData))
+                            parseSeriesId(extraData), link)
                     : userNotificationService.saveBroadcastToInbox("ADMIN_PUSH", title, body, imageUrl,
-                            parseSeriesId(extraData));
+                            parseSeriesId(extraData), link);
         } catch (Exception e) {
             log.error("Admin push inbox'ga yozilmadi: {}", e.getMessage());
         }
@@ -144,6 +150,11 @@ public class AdminNotificationController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("message", "data maydoni noto'g'ri JSON formatda"));
         }
+        try {
+            extraData = normalizeLink(extraData);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
 
         String imageUrl = null;
         if (image != null && !image.isEmpty()) {
@@ -175,6 +186,46 @@ public class AdminNotificationController {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private static final java.util.regex.Pattern SERIES_DEEP_LINK =
+            java.util.regex.Pattern.compile("^/s/(\\d+)/?$");
+
+    /**
+     * data ichidagi "link" ni tekshiradi: faqat http(s), 500 belgigacha. Bo'sh bo'lsa olib tashlanadi.
+     * tarixiykinolar.uz/s/{id} bo'lsa va seriesId berilmagan bo'lsa, seriesId ham qo'yiladi —
+     * havolani tanimaydigan eski ilova versiyalari ham shu serialni ochadi.
+     */
+    static Map<String, String> normalizeLink(Map<String, String> extraData) {
+        if (extraData == null || !extraData.containsKey("link")) return extraData;
+        Map<String, String> data = new HashMap<>(extraData);
+        String raw = data.get("link");
+        if (raw == null || raw.isBlank()) {
+            data.remove("link");
+            return data;
+        }
+        String value = raw.trim();
+        if (!value.matches("(?i)^https?://.*")) value = "https://" + value;
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Havola noto'g'ri: " + raw);
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+        if (!(scheme.equals("https") || scheme.equals("http")) || uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException("Havola noto'g'ri: " + raw);
+        }
+        if (value.length() > 500) {
+            throw new IllegalArgumentException("Havola juda uzun (500 belgidan oshmasin)");
+        }
+        data.put("link", value);
+        String host = uri.getHost().toLowerCase();
+        if ((host.equals("tarixiykinolar.uz") || host.equals("www.tarixiykinolar.uz")) && parseSeriesId(data) == null) {
+            java.util.regex.Matcher m = SERIES_DEEP_LINK.matcher(uri.getPath() == null ? "" : uri.getPath());
+            if (m.matches()) data.put("seriesId", m.group(1));
+        }
+        return data;
     }
 
     private Map<String, String> parseExtraData(String dataJson) throws Exception {

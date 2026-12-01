@@ -33,6 +33,11 @@ public class UserNotification {
     // Bildirishnoma bosilganda ochiladigan serial (yangi serial/qism xabarlari uchun, ixtiyoriy).
     private Long seriesId;
 
+    // Bildirishnoma bosilganda ochiladigan havola (ixtiyoriy): tarixiykinolar.uz/s/.. ilova ichida,
+    // boshqa havolalar (Telegram kanal, sayt) brauzerda ochiladi. seriesId'dan ustun turadi.
+    @Column(length = 500)
+    private String link;
+
     @Builder.Default
     private boolean read = false;
 
