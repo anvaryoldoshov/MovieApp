@@ -72,6 +72,7 @@ public class MovieAccessController {
         movieAccessService.updateUserAccessWithSubscription(
                 userId,
                 seriesAccessMap,
+                request.getPlanAccessMap(),
                 hasSubscription,
                 subscriptionDays,
                 request.getManualPayments() != null ? request.getManualPayments() : Map.of(),

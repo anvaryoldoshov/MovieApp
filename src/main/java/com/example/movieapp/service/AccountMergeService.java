@@ -2,6 +2,7 @@ package com.example.movieapp.service;
 
 import com.example.movieapp.entities.MovieAccess;
 import com.example.movieapp.entities.User;
+import com.example.movieapp.entities.UserPlanSubscription;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.slf4j.Logger;
@@ -31,6 +32,12 @@ public class AccountMergeService {
 
     @PersistenceContext
     private EntityManager em;
+
+    private final UserPlanService userPlanService;
+
+    public AccountMergeService(UserPlanService userPlanService) {
+        this.userPlanService = userPlanService;
+    }
 
     public static boolean isTelegramOnly(User user) {
         return user != null && user.getEmail() != null
@@ -64,6 +71,7 @@ public class AccountMergeService {
         }
 
         mergeAccess(source, target);
+        mergePlanSubscriptions(source, target);
 
         em.createQuery("delete from RefreshToken x where x.user = :s").setParameter("s", source).executeUpdate();
         em.createQuery("delete from UserDevice x where x.user = :s").setParameter("s", source).executeUpdate();
@@ -73,11 +81,7 @@ public class AccountMergeService {
         source = em.find(User.class, sourceId);
         target = em.find(User.class, targetId);
 
-        if (isLater(source.getSubscriptionEndDate(), target.getSubscriptionEndDate())) {
-            target.setSubscription(source.getSubscription());
-            target.setSubscriptionStartDate(source.getSubscriptionStartDate());
-            target.setSubscriptionEndDate(source.getSubscriptionEndDate());
-        }
+        userPlanService.refreshSummary(target);
 
         Long chatId = source.getTelegramChatId();
         String tgUsername = source.getTelegramUsername();
@@ -114,6 +118,29 @@ public class AccountMergeService {
                 keep.setReminderSent(false);
             }
             em.remove(a);
+        }
+        em.flush();
+    }
+
+    private void mergePlanSubscriptions(User source, User target) {
+        List<UserPlanSubscription> sourceSubs = em.createQuery(
+                        "select s from UserPlanSubscription s where s.user = :s", UserPlanSubscription.class)
+                .setParameter("s", source).getResultList();
+        for (UserPlanSubscription sub : sourceSubs) {
+            List<UserPlanSubscription> existing = em.createQuery(
+                            "select s from UserPlanSubscription s where s.user = :t and s.plan = :p", UserPlanSubscription.class)
+                    .setParameter("t", target).setParameter("p", sub.getPlan())
+                    .getResultList();
+            if (existing.isEmpty()) {
+                sub.setUser(target);
+                continue;
+            }
+            UserPlanSubscription keep = existing.get(0);
+            if (isLater(sub.getEndDate(), keep.getEndDate())) {
+                keep.setEndDate(sub.getEndDate());
+                keep.setReminderSent(false);
+            }
+            em.remove(sub);
         }
         em.flush();
     }

@@ -36,6 +36,7 @@ public class PaymentService {
     private final PixyService pixyService;
     private final UserNotificationService userNotificationService;
     private final PromoCodeService promoCodeService;
+    private final UserPlanService userPlanService;
 
     public PaymentService(PaymentRepository paymentRepository,
                           UserRepo userRepo,
@@ -44,7 +45,8 @@ public class PaymentService {
                           MovieAccessService movieAccessService,
                           @Lazy PixyService pixyService,
                           UserNotificationService userNotificationService,
-                          PromoCodeService promoCodeService) {
+                          PromoCodeService promoCodeService,
+                          UserPlanService userPlanService) {
         this.paymentRepository = paymentRepository;
         this.userRepo = userRepo;
         this.seriesRepo = seriesRepo;
@@ -53,6 +55,7 @@ public class PaymentService {
         this.pixyService = pixyService;
         this.userNotificationService = userNotificationService;
         this.promoCodeService = promoCodeService;
+        this.userPlanService = userPlanService;
     }
 
     @Transactional
@@ -156,38 +159,37 @@ public class PaymentService {
     public void activateAccess(Payment payment) {
         if (payment.getPaymentType() == PaymentType.SUBSCRIPTION) {
             // ── OBUNA AKTIVATSIYASI ─────────────────────────────────────
-            // MovieAccess yozmaymiz: canUserWatchMovie() user.subscription + muddatini tekshiradi.
+            // Tarif obunasi UserPlanSubscription'ga yoziladi; muddati tugamagan bo'lsa qolgan kunlar ustiga qo'shiladi.
             User user = payment.getUser();
-            LocalDate today = LocalDate.now();
-
-            // Agar obuna hali muddati tugamagan bo'lsa — qolgan kunlar ustiga qo'shiladi
-            LocalDate newEndDate;
-            if (user.getSubscriptionEndDate() != null && !today.isAfter(user.getSubscriptionEndDate())) {
-                newEndDate = user.getSubscriptionEndDate().plusDays(payment.getSubscriptionDays());
-            } else {
-                newEndDate = today.plusDays(payment.getSubscriptionDays());
+            SubscriptionPlan plan = payment.getSubscriptionPlan();
+            if (plan == null) {
+                // Eski to'lovlarda tarif yozilmagan bo'lishi mumkin: pul to'langan, shuning uchun
+                // "hamma serial" tarifi (bo'lmasa birinchi tarif) beriladi.
+                plan = subscriptionPlanRepo.findAll().stream()
+                        .sorted(java.util.Comparator.comparing(SubscriptionPlan::isAllSeries).reversed()
+                                .thenComparing(SubscriptionPlan::getId))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Obuna to'lovi uchun tarif topilmadi: paymentId=" + payment.getId()));
+                payment.setSubscriptionPlan(plan);
+                log.warn("Obuna to'lovida tarif yo'q edi, '{}' (id={}) tarifi berildi: paymentId={}",
+                        plan.getName(), plan.getId(), payment.getId());
             }
-
-            user.setSubscription(true);
-            user.setSubscriptionStartDate(today);
-            user.setSubscriptionEndDate(newEndDate);
-            userRepo.save(user);
+            int days = payment.getSubscriptionDays() != null ? payment.getSubscriptionDays() : 30;
+            LocalDate newEndDate = userPlanService.extend(user, plan, days).getEndDate();
 
             payment.setStatus(PaymentStatus.PAID);
             paymentRepository.save(payment);
             log.info("Obuna faollashtirildi: paymentId={}, userId={}, tugash={}",
                     payment.getId(), user.getId(), newEndDate);
 
-            String planName = payment.getSubscriptionPlan() != null
-                    ? payment.getSubscriptionPlan().getName()
-                    : "Obuna";
-
             userNotificationService.notifyUser(
                     user,
                     "SUBSCRIPTION_ACTIVATED",
-                    planName + " muvaffaqiyatli faollashtirildi!",
-                    String.format("%d kunlik obuna faollashtirildi. Tugash sanasi: %s",
-                            payment.getSubscriptionDays(), newEndDate),
+                    plan.getName() + " muvaffaqiyatli faollashtirildi!",
+                    newEndDate != null
+                            ? String.format("%d kunlik obuna faollashtirildi. Tugash sanasi: %s", days, newEndDate)
+                            : "Obunangiz faol.",
                     null
             );
 

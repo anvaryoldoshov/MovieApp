@@ -42,6 +42,10 @@ public class SecurityConfig {
                                 "/logo.png",
                                 "/subscription/plans"
                         ).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/subscription/plans/**",
+                                "/subscription/series/**"
+                        ).permitAll()
                         .requestMatchers("/admin/**", "/users/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

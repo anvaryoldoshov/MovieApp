@@ -3,6 +3,8 @@ package com.example.movieapp.service;
 import com.example.movieapp.entities.BotPurchase;
 import com.example.movieapp.entities.MovieAccess;
 import com.example.movieapp.entities.User;
+import com.example.movieapp.entities.UserPlanSubscription;
+import com.example.movieapp.repository.UserPlanSubscriptionRepo;
 import com.example.movieapp.enums.BotPurchaseStatus;
 import com.example.movieapp.enums.PaymentStatus;
 import com.example.movieapp.repository.BotPurchaseRepository;
@@ -37,6 +39,7 @@ public class AccountUnlinkService {
     private final BotPurchaseRepository botPurchaseRepository;
     private final MovieAccessRepository movieAccessRepository;
     private final PaymentRepository paymentRepository;
+    private final UserPlanSubscriptionRepo userPlanSubscriptionRepo;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuthService authService;
 
@@ -123,6 +126,11 @@ public class AccountUnlinkService {
         LocalDate max = null;
         for (MovieAccess a : movieAccessRepository.findActiveAppPaidAccesses(me.getId())) {
             LocalDate end = a.getAccessEndDate();
+            if (end == null) return LocalDate.MAX;
+            if (max == null || end.isAfter(max)) max = end;
+        }
+        for (UserPlanSubscription s : userPlanSubscriptionRepo.findActive(me.getId(), LocalDate.now())) {
+            LocalDate end = s.getEndDate();
             if (end == null) return LocalDate.MAX;
             if (max == null || end.isAfter(max)) max = end;
         }

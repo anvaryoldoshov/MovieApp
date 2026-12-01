@@ -10,7 +10,9 @@ import com.example.movieapp.repository.MovieAccessRepository;
 import com.example.movieapp.repository.PaymentRepository;
 import com.example.movieapp.repository.RefreshTokenRepository;
 import com.example.movieapp.repository.UserDeviceRepository;
+import com.example.movieapp.repository.UserPlanSubscriptionRepo;
 import com.example.movieapp.repository.UserRepo;
+import com.example.movieapp.entities.UserPlanSubscription;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,6 +35,7 @@ public class UserService {
     private final UserDeviceRepository userDeviceRepository;
     private final MovieAccessRepository movieAccessRepository;
     private final PaymentRepository paymentRepository;
+    private final UserPlanSubscriptionRepo userPlanSubscriptionRepo;
 
     public User getUserByEmail(String email) {
         Optional<User> byEmail = userRepo.findByEmail(email);
@@ -56,15 +59,17 @@ public class UserService {
 
     public ResponseEntity<List<UserDto>> getAllUsers() {
         List<User> users = userRepo.findAll();
+        java.util.Map<Long, List<UserPlanSubscription>> subsByUser = userPlanSubscriptionRepo.findAll().stream()
+                .collect(Collectors.groupingBy(s -> s.getUser().getId()));
         List<UserDto> userDtos = users.stream()
-                .map(userMapper::toDto)
+                .map(u -> withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of())))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(userDtos);
     }
 
     public ResponseEntity<UserDto> getUserById(long id) {
         User user = userRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        UserDto dto = userMapper.toDto(user);
+        UserDto dto = withPlans(userMapper.toDto(user), userPlanSubscriptionRepo.findByUser_Id(user.getId()));
         return ResponseEntity.ok().body(dto);
     }
 
@@ -93,10 +98,25 @@ public class UserService {
         userDeviceRepository.save(device);
     }
 
+    private static UserDto withPlans(UserDto dto, List<UserPlanSubscription> subs) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        dto.setPlans(subs.stream()
+                .filter(s -> s.isActiveOn(today))
+                .map(s -> UserDto.PlanSubscription.builder()
+                        .planId(s.getPlan().getId())
+                        .name(s.getPlan().getName())
+                        .startDate(s.getStartDate())
+                        .endDate(s.getEndDate())
+                        .build())
+                .toList());
+        return dto;
+    }
+
     private void deleteAccountData(User user) {
         refreshTokenRepository.deleteByUser(user);
         userDeviceRepository.deleteByUser(user);
         movieAccessRepository.deleteByUserId(user.getId());
+        userPlanSubscriptionRepo.deleteAll(userPlanSubscriptionRepo.findByUser_Id(user.getId()));
         paymentRepository.deleteByUserId(user.getId());
         commentService.deleteByUser(user.getId());
         reminderService.deleteByUser(user.getId());

@@ -26,6 +26,13 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Long> findUserIdsByTypeAndStatus(@Param("type") PaymentType type,
                                           @Param("status") PaymentStatus status);
 
+    @Query("SELECT DISTINCT p.user.id FROM Payment p WHERE p.status = :status " +
+            "AND p.subscriptionPlan.id IN :planIds AND p.user IS NOT NULL")
+    List<Long> findUserIdsByPlanIdsAndStatus(@Param("planIds") Collection<Long> planIds,
+                                             @Param("status") PaymentStatus status);
+
+    boolean existsBySubscriptionPlan_Id(Long planId);
+
     @Modifying
     @Transactional
     @Query("UPDATE Payment p SET p.series = null WHERE p.series.id = :seriesId")

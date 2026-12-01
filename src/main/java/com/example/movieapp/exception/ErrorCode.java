@@ -47,6 +47,7 @@ public enum ErrorCode {
 
     // Subscription (12000-12099)
     SUBSCRIPTION_PLAN_NOT_FOUND(12001, "Obuna tarifi topilmadi"),
+    SUBSCRIPTION_PLAN_IN_USE(12002, "Bu tarifni sotib olganlar bor, uni o'chirib bo'lmaydi. Sotuvni to'xtatish uchun tarifni nofaol qiling"),
 
     // Comment (13000-13099)
     COMMENT_NOT_FOUND(13001, "Izoh topilmadi"),

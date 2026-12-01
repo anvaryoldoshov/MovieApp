@@ -28,6 +28,7 @@ public class HomeService {
     private final MovieAccessRepository movieAccessRepository;
     private final UserMapper userMapper;
     private final SeriesMapper seriesMapper;
+    private final UserPlanService userPlanService;
 
 
     public HomeResponse getHomeData(Long userId) {
@@ -36,10 +37,6 @@ public class HomeService {
 
         LocalDate today = LocalDate.now();
 
-        // Foydalanuvchining faol obunasini tekshirish
-        boolean hasActiveSubscription = Boolean.TRUE.equals(user.getSubscription())
-                && (user.getSubscriptionEndDate() == null || !today.isAfter(user.getSubscriptionEndDate()));
-
         // Individual sotib olingan yoki bepul kirish huquqlari
         Set<Long> accessIds = movieAccessRepository.findByUserId(userId).stream()
                 .filter(ma -> !ma.isPaid() ||
@@ -47,18 +44,14 @@ public class HomeService {
                 .map(ma -> ma.getMovie().getId())
                 .collect(Collectors.toSet());
 
-        // Agar faol obuna bo'lsa — subscriptionBased seriallar ham ochiq
-        if (hasActiveSubscription) {
-            seriesRepo.findAllBySubscriptionBasedTrue().stream()
-                    .map(s -> s.getId())
-                    .forEach(accessIds::add);
-        }
+        // Faol tariflarga kiradigan seriallar ham ochiq, lekin yashirin seriallarni ko'rinadigan qilmaydi
+        Set<Long> planIds = userPlanService.coveredSeriesIds(userId);
 
         List<SeriesDto> seriesList = seriesRepo.findAllByOrderBySortOrderAscIdAsc().stream()
                 .filter(series -> SeriesService.VISIBLE_STATUSES.contains(series.getStatus()) || accessIds.contains(series.getId()))
                 .map(series -> {
                     SeriesDto dto = seriesMapper.toDto(series);
-                    dto.setHasAccess(accessIds.contains(series.getId()));
+                    dto.setHasAccess(accessIds.contains(series.getId()) || planIds.contains(series.getId()));
                     dto.setHasEpisode(episodeRepo.existsBySeriesId(series.getId()));
                     return dto;
                 })
@@ -70,7 +63,7 @@ public class HomeService {
                     SeriesDto movie = null;
                     if (series != null) {
                         movie = seriesMapper.toDto(series);
-                        movie.setHasAccess(accessIds.contains(series.getId()));
+                        movie.setHasAccess(accessIds.contains(series.getId()) || planIds.contains(series.getId()));
                         movie.setHasEpisode(episodeRepo.existsBySeriesId(series.getId()));
                     }
                     return BannerDto.builder()

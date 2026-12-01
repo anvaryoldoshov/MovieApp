@@ -8,6 +8,10 @@ import com.example.movieapp.enums.PaymentStatus;
 import com.example.movieapp.enums.PaymentType;
 import com.example.movieapp.repository.PaymentRepository;
 import com.example.movieapp.repository.SeriesRepo;
+import com.example.movieapp.repository.SubscriptionPlanRepo;
+import com.example.movieapp.entities.SubscriptionPlan;
+import com.example.movieapp.entities.UserPlanSubscription;
+import java.time.LocalDate;
 import com.example.movieapp.repository.UserRepo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,11 +45,21 @@ class PaymentServiceNotificationHookTest {
     private PixyService pixyService;
     @Mock
     private UserNotificationService userNotificationService;
+    @Mock
+    private SubscriptionPlanRepo subscriptionPlanRepo;
+    @Mock
+    private PromoCodeService promoCodeService;
+    @Mock
+    private UserPlanService userPlanService;
+
+    private PaymentService newService() {
+        return new PaymentService(paymentRepository, userRepo, seriesRepo, subscriptionPlanRepo,
+                movieAccessService, pixyService, userNotificationService, promoCodeService, userPlanService);
+    }
 
     @Test
     void activateAccessSendsPurchaseSuccessNotification() {
-        PaymentService paymentService = new PaymentService(
-                paymentRepository, userRepo, seriesRepo, movieAccessService, pixyService, userNotificationService);
+        PaymentService paymentService = newService();
 
         User user = User.builder().id(42L).email("buyer@example.com").build();
         Series series = new Series();
@@ -74,6 +88,42 @@ class PaymentServiceNotificationHookTest {
                 eq("PURCHASE_SUCCESS"),
                 any(String.class),
                 eq("\"Ajoyib Serial\" seriali uchun 30 kunlik kirish faollashtirildi"),
+                isNull()
+        );
+    }
+
+    @Test
+    void activatePlanPaymentExtendsThatPlanSubscription() {
+        PaymentService paymentService = newService();
+
+        User user = User.builder().id(42L).email("buyer@example.com").build();
+        SubscriptionPlan plan = SubscriptionPlan.builder().id(5L).name("Turk seriallari").build();
+        LocalDate end = LocalDate.now().plusDays(30);
+
+        Payment payment = Payment.builder()
+                .id(101L)
+                .user(user)
+                .subscriptionPlan(plan)
+                .amount(500000L)
+                .status(PaymentStatus.PENDING)
+                .provider(PaymentProvider.PIXY)
+                .paymentType(PaymentType.SUBSCRIPTION)
+                .subscriptionDays(30)
+                .build();
+
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userPlanService.extend(user, plan, 30))
+                .thenReturn(UserPlanSubscription.builder().user(user).plan(plan).endDate(end).build());
+
+        paymentService.activateAccess(payment);
+
+        verify(userPlanService).extend(user, plan, 30);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAID);
+        verify(userNotificationService).notifyUser(
+                eq(user),
+                eq("SUBSCRIPTION_ACTIVATED"),
+                eq("Turk seriallari muvaffaqiyatli faollashtirildi!"),
+                any(String.class),
                 isNull()
         );
     }

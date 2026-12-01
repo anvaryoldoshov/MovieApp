@@ -14,7 +14,9 @@ public interface UserMapper {
     @Mapping(target = "deviceId", ignore = true)
     AuthResponse toAuthResponse(User user);
 
+    @Mapping(target = "plans", ignore = true)
     UserDto toUserDto(User user);
 
+    @Mapping(target = "plans", ignore = true)
     UserDto toDto(User updatedUser);
 }

@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Mobil ilova profilida ko'rsatiladigan obuna holati:
- * umumiy obuna (subscriptionBased seriallar uchun) va alohida sotib olingan seriallar.
+ * faol tariflar (active/endDate — ular bo'yicha umumiy holat) va alohida sotib olingan seriallar.
  */
 @Data
 @Builder
@@ -20,7 +20,21 @@ public class MySubscriptionDto {
     private boolean active;          // umumiy obuna hozir amal qiladimi
     private LocalDate endDate;       // umumiy obuna tugash sanasi (null — obuna yo'q)
     private long daysLeft;           // tugashiga necha kun qoldi (0 — tugagan/yo'q)
+    private List<PlanAccess> plans;    // faol tarif obunalari
     private List<SeriesAccess> series; // alohida sotib olingan, hali amal qiladigan seriallar
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class PlanAccess {
+        private Long planId;
+        private String name;
+        private boolean allSeries;
+        private int seriesCount;
+        private LocalDate endDate;
+        private long daysLeft;
+    }
 
     @Data
     @Builder

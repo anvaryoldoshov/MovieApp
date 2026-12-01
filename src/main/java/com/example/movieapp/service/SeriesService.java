@@ -49,6 +49,7 @@ public class SeriesService {
     // "Efirda"ga o'tkazilmaguncha yashirin hisoblanadi. HomeService ham shu ro'yxatdan foydalanadi.
     public static final Set<String> VISIBLE_STATUSES = Set.of("PUBLISHED", "COMING_SOON");
 
+    private final SubscriptionPlanService subscriptionPlanService;
     private final SeriesRepo seriesRepo;
     private final SeriesMapper seriesMapper;
     private final EpisodeRepo episodeRepo;
@@ -201,9 +202,10 @@ public class SeriesService {
         series.setSortOrder(seriesRepo.findMaxSortOrder() + 1);
         applyTelegramFree(series, seriesDto);
         series.setBunnyCollectionId(bunnyStreamService.extractCollectionId(seriesDto.getBunnyCollectionId()));
-        series.setSubscriptionBased(seriesDto.getSubscriptionBased());
+        series.setSubscriptionBased(false);
 
         Series saved = seriesRepo.save(series);
+        subscriptionPlanService.syncSubscriptionBasedFlags();
 
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("message", "Series saved successfully", "id", saved.getId()));
     }
@@ -218,7 +220,6 @@ public class SeriesService {
             series.setQuarterlyPrice(seriesDto.getQuarterlyPrice());
             applyTelegramFree(series, seriesDto);
             series.setBunnyCollectionId(bunnyStreamService.extractCollectionId(seriesDto.getBunnyCollectionId()));
-            series.setSubscriptionBased(seriesDto.getSubscriptionBased());
             if (seriesDto.getGenreIds() != null) {
                 series.setGenres(genreRepo.findAllById(seriesDto.getGenreIds()));
             }
@@ -258,6 +259,7 @@ public class SeriesService {
         if (movieAccessRepository.existsActivePaidAccessByMovieId(seriesId)) {
             throw new SeriesHasActiveSubscribersException();
         }
+        subscriptionPlanService.removeSeriesFromPlans(seriesId);
         movieAccessRepository.deleteByMovie_Id(seriesId);
         bannerRepo.deleteBySeriesId(seriesId);
         commentService.deleteBySeries(seriesId);

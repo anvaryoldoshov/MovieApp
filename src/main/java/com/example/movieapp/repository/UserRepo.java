@@ -22,6 +22,8 @@ public interface UserRepo extends JpaRepository<User,Long> {
             "AND (u.subscriptionEndDate IS NULL OR u.subscriptionEndDate >= CURRENT_DATE)")
     List<Long> findActiveSubscriberIds();
 
+    List<User> findBySubscriptionTrue();
+
     @Query("SELECT u.id FROM User u WHERE u.subscription = true OR u.subscriptionEndDate IS NOT NULL")
     List<Long> findEverSubscribedIds();
 

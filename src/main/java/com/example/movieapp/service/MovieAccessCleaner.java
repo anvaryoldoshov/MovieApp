@@ -18,5 +18,6 @@ public class MovieAccessCleaner {
     @Scheduled(cron = "0 0 9 * * ?")
     public void sendExpiryReminders() {
         movieAccessService.sendExpiryReminders();
+        movieAccessService.sendPlanExpiryReminders();
     }
 }

@@ -11,6 +11,8 @@ import com.example.movieapp.repository.SubscriptionPlanRepo;
 import com.example.movieapp.entities.SubscriptionPlan;
 import com.example.movieapp.entities.Series;
 import com.example.movieapp.entities.User;
+import com.example.movieapp.entities.UserPlanSubscription;
+import com.example.movieapp.repository.UserPlanSubscriptionRepo;
 import com.example.movieapp.repository.MovieAccessRepository;
 import com.example.movieapp.repository.SeriesRepo;
 import com.example.movieapp.repository.UserRepo;
@@ -43,6 +45,8 @@ public class MovieAccessService {
     private final UserNotificationService userNotificationService;
     private final PaymentRepository paymentRepository;
     private final SubscriptionPlanRepo subscriptionPlanRepo;
+    private final UserPlanService userPlanService;
+    private final UserPlanSubscriptionRepo userPlanSubscriptionRepo;
 
     public MovieAccess giveAccess(Long userId, Long seriesId, boolean paid) {
         User user = userRepo.findById(userId)
@@ -67,12 +71,25 @@ public class MovieAccessService {
      * Foydalanuvchining obuna holati (mobil ilova profili uchun).
      */
     public MySubscriptionDto getMySubscription(Long userId) {
-        User user = userRepo.findById(userId).orElseThrow(UserNotFoundException::new);
+        userRepo.findById(userId).orElseThrow(UserNotFoundException::new);
         LocalDate today = LocalDate.now();
 
-        LocalDate subEnd = user.getSubscriptionEndDate();
-        boolean active = Boolean.TRUE.equals(user.getSubscription())
-                && (subEnd == null || !today.isAfter(subEnd));
+        List<MySubscriptionDto.PlanAccess> plans = userPlanService.activeSubscriptions(userId).stream()
+                .sorted(java.util.Comparator.comparing(UserPlanSubscription::getEndDate,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .map(s -> MySubscriptionDto.PlanAccess.builder()
+                        .planId(s.getPlan().getId())
+                        .name(s.getPlan().getName())
+                        .allSeries(s.getPlan().isAllSeries())
+                        .seriesCount(s.getPlan().isAllSeries() ? 0 : s.getPlan().getSeries().size())
+                        .endDate(s.getEndDate())
+                        .daysLeft(daysLeft(today, s.getEndDate()))
+                        .build())
+                .toList();
+
+        boolean active = !plans.isEmpty();
+        LocalDate subEnd = plans.stream().map(MySubscriptionDto.PlanAccess::getEndDate)
+                .filter(java.util.Objects::nonNull).max(LocalDate::compareTo).orElse(null);
 
         List<MySubscriptionDto.SeriesAccess> series = movieAccessRepository.findByUserIdAndPaidTrue(userId)
                 .stream()
@@ -90,6 +107,7 @@ public class MovieAccessService {
                 .active(active)
                 .endDate(active ? subEnd : null)
                 .daysLeft(active ? daysLeft(today, subEnd) : 0)
+                .plans(plans)
                 .series(series)
                 .build();
     }
@@ -141,6 +159,7 @@ public class MovieAccessService {
     public void updateUserAccessWithSubscription(
             Long userId,
             Map<Long, Integer> seriesAccessMap,
+            Map<Long, Integer> planAccessMap,
             Boolean hasSubscription,
             Integer subscriptionDays,
             Map<Long, Long> manualPayments,
@@ -148,112 +167,103 @@ public class MovieAccessService {
     ) {
         User user = userRepo.findById(userId)
                 .orElseThrow(UserNotFoundException::new);
+        log.info("Updating access for user {}. Plans: {}, legacy subscription: {}, days: {}",
+                userId, planAccessMap, hasSubscription, subscriptionDays);
 
-        boolean hadSubscription = Boolean.TRUE.equals(user.getSubscription());
-        LocalDate previousSubscriptionEnd = user.getSubscriptionEndDate();
-        if (hasSubscription != null) {
-            user.setSubscription(hasSubscription);
+        Map<Long, Integer> planDays = planAccessMap;
+        if (planDays == null && hasSubscription != null) {
+            planDays = legacyPlanDays(userId, hasSubscription, subscriptionDays);
         }
-        log.info("Updating access for user {}. Subscription: {}, Days: {}", userId, hasSubscription, subscriptionDays);
-
-        if (Boolean.TRUE.equals(hasSubscription) && subscriptionDays != null && subscriptionDays > 0) {
-            // Obuna Yoqilgan
-            LocalDate accessEndDate = LocalDate.now().plusDays(subscriptionDays);
-            if (!hadSubscription || !accessEndDate.equals(previousSubscriptionEnd)) {
+        if (planDays != null) {
+            Map<Long, SubscriptionPlan> plans = new java.util.HashMap<>();
+            subscriptionPlanRepo.findAllById(planDays.keySet()).forEach(p -> plans.put(p.getId(), p));
+            List<UserPlanSubscription> changed = userPlanService.setByAdmin(user, planDays, plans);
+            for (UserPlanSubscription sub : changed) {
                 userNotificationService.notifyUser(
                         user,
                         "SUBSCRIPTION_ACTIVATED",
-                        "Obunangiz faollashtirildi!",
-                        String.format("%d kunlik obuna faollashtirildi. Tugash sanasi: %s", subscriptionDays, accessEndDate),
+                        sub.getPlan().getName() + " faollashtirildi!",
+                        String.format("Tarif obunasi faollashtirildi. Tugash sanasi: %s", sub.getEndDate()),
                         null
                 );
             }
-            user.setSubscriptionStartDate(LocalDate.now());
-            user.setSubscriptionEndDate(accessEndDate);
-
-            // Barcha seriallarga MovieAccess yozuvlarini qo'shish
-            List<Series> allSeries = seriesRepo.findAll();
-
-            for (Series series : allSeries) {
-                Optional<MovieAccess> existingAccessOpt = movieAccessRepository
-                        .findByUser_IdAndMovie_IdAndPaidIsTrue(userId, series.getId());
-
-                MovieAccess access = existingAccessOpt.orElseGet(MovieAccess::new);
-
-                access.setUser(user);
-                access.setMovie(series);
-                access.setPaid(true);
-                access.setAccessEndDate(accessEndDate); // Obuna muddatini belgilash
-                access.setReminderSent(false);
-
-                movieAccessRepository.save(access);
-                log.debug("Added/Updated access for series {} (Subscription, End Date: {})", series.getTitle(), accessEndDate);
-            }
-
-        } else {
-            if (hasSubscription != null) {
-                user.setSubscriptionStartDate(null);
-                user.setSubscriptionEndDate(null);
-            }
-
-            List<MovieAccess> existingPaidAccesses = movieAccessRepository.findByUserAndPaidIsTrue(user);
-            Set<Long> updatedSeriesIds = seriesAccessMap.keySet();
-            LocalDate now = LocalDate.now();
-            List<MovieAccess> grantedAccesses = new ArrayList<>();
-
-            // A. Individual Access yaratish/yangilash
-            for (Map.Entry<Long, Integer> entry : seriesAccessMap.entrySet()) {
-                Long seriesId = entry.getKey();
-                Integer days = entry.getValue();
-
-                if (days == null || days <= 0) continue;
-
-                Series series = seriesRepo.findById(seriesId)
-                        .orElseThrow(SeriesNotFoundException::new);
-
-                Optional<MovieAccess> existingAccess = existingPaidAccesses.stream()
-                        .filter(ma -> ma.getMovie().getId().equals(seriesId))
-                        .findFirst();
-
-                MovieAccess access = existingAccess.orElseGet(MovieAccess::new);
-
-                LocalDate newEndDate = now.plusDays(days);
-
-                access.setUser(user);
-                access.setMovie(series);
-                access.setPaid(true);
-                access.setAccessEndDate(newEndDate);
-                access.setReminderSent(false);
-
-                movieAccessRepository.save(access);
-                log.debug("Individual access updated for series {}. End Date: {}", series.getTitle(), newEndDate);
-
-                if (manualPayments.containsKey(seriesId)) {
-                    recordManualPayment(user, series, days, manualPayments.get(seriesId), adminEmail);
-                }
-
-                // Faqat yangi ochilgan yoki "to'lov qildi" bilan uzaytirilgan kirish haqida xabar beriladi,
-                // aks holda admin foydalanuvchini har safar saqlaganda takror bildirishnoma ketardi.
-                if (existingAccess.isEmpty() || manualPayments.containsKey(seriesId)) {
-                    grantedAccesses.add(access);
-                }
-            }
-
-            notifyAccessGranted(user, grantedAccesses);
-
-            // B. O'chirish
-            existingPaidAccesses.stream()
-                    .filter(ma -> !updatedSeriesIds.contains(ma.getMovie().getId()))
-                    .forEach(access -> {
-                        cancelActiveManualPayments(userId, access.getMovie().getId());
-                        movieAccessRepository.delete(access);
-                        log.debug("Deleted expired/unselected individual access for series {}", access.getMovie().getTitle());
-                    });
         }
 
-        userRepo.save(user); // Obuna o'rnatilsa ham, o'chirilmasa ham User obyekti saqlanadi
+        List<MovieAccess> existingPaidAccesses = movieAccessRepository.findByUserAndPaidIsTrue(user);
+        Set<Long> updatedSeriesIds = seriesAccessMap.keySet();
+        LocalDate now = LocalDate.now();
+        List<MovieAccess> grantedAccesses = new ArrayList<>();
+
+        for (Map.Entry<Long, Integer> entry : seriesAccessMap.entrySet()) {
+            Long seriesId = entry.getKey();
+            Integer days = entry.getValue();
+
+            if (days == null || days <= 0) continue;
+
+            Series series = seriesRepo.findById(seriesId)
+                    .orElseThrow(SeriesNotFoundException::new);
+
+            Optional<MovieAccess> existingAccess = existingPaidAccesses.stream()
+                    .filter(ma -> ma.getMovie().getId().equals(seriesId))
+                    .findFirst();
+
+            MovieAccess access = existingAccess.orElseGet(MovieAccess::new);
+
+            LocalDate newEndDate = now.plusDays(days);
+
+            access.setUser(user);
+            access.setMovie(series);
+            access.setPaid(true);
+            access.setAccessEndDate(newEndDate);
+            access.setReminderSent(false);
+
+            movieAccessRepository.save(access);
+            log.debug("Individual access updated for series {}. End Date: {}", series.getTitle(), newEndDate);
+
+            if (manualPayments.containsKey(seriesId)) {
+                recordManualPayment(user, series, days, manualPayments.get(seriesId), adminEmail);
+            }
+
+            // Faqat yangi ochilgan yoki "to'lov qildi" bilan uzaytirilgan kirish haqida xabar beriladi,
+            // aks holda admin foydalanuvchini har safar saqlaganda takror bildirishnoma ketardi.
+            if (existingAccess.isEmpty() || manualPayments.containsKey(seriesId)) {
+                grantedAccesses.add(access);
+            }
+        }
+
+        notifyAccessGranted(user, grantedAccesses);
+
+        existingPaidAccesses.stream()
+                .filter(ma -> !updatedSeriesIds.contains(ma.getMovie().getId()))
+                .forEach(access -> {
+                    cancelActiveManualPayments(userId, access.getMovie().getId());
+                    movieAccessRepository.delete(access);
+                    log.debug("Deleted unselected individual access for series {}", access.getMovie().getTitle());
+                });
     }
 
+    /**
+     * Eski admin so'rovi (subscription + subscriptionDays) uchun: o'chirilsa foydalanuvchining barcha tarif
+     * obunalari olib tashlanadi; yoqilsa boshqa obunalar o'zgarishsiz qoladi va "hamma serial" tarifiga
+     * (bo'lmasa birinchi tarifga) berilgan kunlar yoziladi.
+     */
+    private Map<Long, Integer> legacyPlanDays(Long userId, boolean hasSubscription, Integer subscriptionDays) {
+        Map<Long, Integer> days = new java.util.HashMap<>();
+        if (!hasSubscription) {
+            return days;
+        }
+        userPlanSubscriptionRepo.findByUser_Id(userId)
+                .forEach(s -> days.put(s.getPlan().getId(), null));
+        if (subscriptionDays == null || subscriptionDays <= 0) {
+            return days;
+        }
+        subscriptionPlanRepo.findAll().stream()
+                .sorted(java.util.Comparator.comparing(SubscriptionPlan::isAllSeries).reversed()
+                        .thenComparing(SubscriptionPlan::getId))
+                .findFirst()
+                .ifPresent(p -> days.put(p.getId(), subscriptionDays));
+        return days;
+    }
 
     private void notifyAccessGranted(User user, List<MovieAccess> grantedAccesses) {
         if (grantedAccesses.isEmpty()) {
@@ -306,8 +316,9 @@ public class MovieAccessService {
     private long defaultPrice(Series series, int days) {
         Long monthly = series.getMonthlyPrice();
         Long quarterly = series.getQuarterlyPrice();
-        if (Boolean.TRUE.equals(series.getSubscriptionBased())) {
-            SubscriptionPlan plan = subscriptionPlanRepo.findByActiveTrue().stream().findFirst().orElse(null);
+        if (monthly == null && quarterly == null) {
+            SubscriptionPlan plan = subscriptionPlanRepo.findByActiveTrue().stream()
+                    .filter(p -> p.covers(series.getId())).findFirst().orElse(null);
             monthly = plan != null ? plan.getMonthlyPrice() : null;
             quarterly = plan != null ? plan.getQuarterlyPrice() : null;
         }
@@ -355,7 +366,7 @@ public class MovieAccessService {
         movieAccessRepository.save(access);
 
         // Diqqat: user.subscription ga tegmaymiz. Bitta serial sotib olish faqat shu serialni
-        // ochadi; umumiy obuna (subscriptionBased seriallar) faqat SubscriptionPlan to'lovi orqali beriladi.
+        // ochadi; tarif obunasi faqat SubscriptionPlan to'lovi orqali beriladi.
 
         log.info("Pullik kirish berildi: user={}, series={}, kunlar={}", userId, seriesId, accessDays);
     }
@@ -384,6 +395,28 @@ public class MovieAccessService {
         movieAccessRepository.saveAll(expiringSoon);
     }
 
+    @Transactional
+    public void sendPlanExpiryReminders() {
+        LocalDate targetDate = LocalDate.now().plusDays(3);
+        List<UserPlanSubscription> expiringSoon = userPlanSubscriptionRepo.findByEndDateAndReminderSentFalse(targetDate);
+        if (expiringSoon.isEmpty()) {
+            return;
+        }
+        log.info("Tarif obunasi tugashiga 3 kun qolgan {} ta obuna uchun eslatma yuborilmoqda.", expiringSoon.size());
+        for (UserPlanSubscription sub : expiringSoon) {
+            userNotificationService.notifyUser(
+                    sub.getUser(),
+                    "SUBSCRIPTION_EXPIRY_REMINDER",
+                    "Obunangiz tugashiga 3 kun qoldi",
+                    String.format("\"%s\" tarifi %s kuni tugaydi. Uzaytirishni unutmang!",
+                            sub.getPlan().getName(), sub.getEndDate()),
+                    null
+            );
+            sub.setReminderSent(true);
+        }
+        userPlanSubscriptionRepo.saveAll(expiringSoon);
+    }
+
     public boolean canUserWatchMovie(Long userId, Long serialId) {
         // 1. Individual pullik kirish mavjudmi?
         Optional<MovieAccess> paidAccess = movieAccessRepository.findByUser_IdAndMovie_IdAndPaidIsTrue(userId, serialId);
@@ -395,17 +428,10 @@ public class MovieAccessService {
             }
         }
 
-        // 2. Serial obuna orqali ko'rish mumkinmi? (subscriptionBased = true + user faol obunaga ega)
-        Series series = seriesRepo.findById(serialId).orElse(null);
-        if (series != null && Boolean.TRUE.equals(series.getSubscriptionBased())) {
-            User user = userRepo.findById(userId).orElse(null);
-            if (user != null && Boolean.TRUE.equals(user.getSubscription())) {
-                LocalDate subEnd = user.getSubscriptionEndDate();
-                if (subEnd == null || !LocalDate.now().isAfter(subEnd)) {
-                    log.debug("Access granted for user {} via active subscription to serial {}.", userId, serialId);
-                    return true;
-                }
-            }
+        // 2. Serial foydalanuvchining faol tariflaridan biriga kiradimi?
+        if (userPlanService.hasPlanAccess(userId, serialId)) {
+            log.debug("Access granted for user {} via plan subscription to serial {}.", userId, serialId);
+            return true;
         }
 
         // 3. Bepul (paid=false) kirish mavjudmi?
