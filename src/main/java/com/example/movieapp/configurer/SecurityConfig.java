@@ -44,7 +44,10 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/subscription/plans/**",
-                                "/subscription/series/**"
+                                "/subscription/series/**",
+                                "/.well-known/assetlinks.json",
+                                "/s/*",
+                                "/p/*"
                         ).permitAll()
                         .requestMatchers("/admin/**", "/users/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
