@@ -38,8 +38,8 @@ public class DeepLinkController {
     @Value("${app.android.package:com.nuriddin.tarixiy_filmlar}")
     private String androidPackage;
 
-    /** Vergul bilan: upload kaliti va Play Console → App integrity → "App signing key" SHA-256. */
-    @Value("${app.android.sha256-fingerprints:FC:5A:62:B7:C8:8C:71:26:71:07:A6:5A:62:AA:35:55:61:81:CB:B7:23:1D:24:8E:E2:13:0B:61:D7:05:4D:FF}")
+    /** Vergul bilan: Play "App signing key" (Play'dan o'rnatilganlar) va upload kaliti (test APK'lar) SHA-256. */
+    @Value("${app.android.sha256-fingerprints:2F:49:5B:E4:0E:A3:D4:91:97:0E:C2:FE:F2:E8:F4:39:29:50:15:03:A2:9F:96:DA:72:F6:53:55:51:3B:FD:B7,FC:5A:62:B7:C8:8C:71:26:71:07:A6:5A:62:AA:35:55:61:81:CB:B7:23:1D:24:8E:E2:13:0B:61:D7:05:4D:FF}")
     private String fingerprints;
 
     @Value("${app.base-url:https://api.tarixiykinolar.uz}")
