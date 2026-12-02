@@ -1,5 +1,6 @@
 package com.example.movieapp.service;
 
+import com.example.movieapp.dto.PageResponse;
 import com.example.movieapp.dto.UserDto;
 import com.example.movieapp.entities.User;
 import com.example.movieapp.entities.UserDevice;
@@ -14,6 +15,10 @@ import com.example.movieapp.repository.UserPlanSubscriptionRepo;
 import com.example.movieapp.repository.UserRepo;
 import com.example.movieapp.entities.UserPlanSubscription;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -65,6 +70,29 @@ public class UserService {
                 .map(u -> withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of())))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(userDtos);
+    }
+
+    public PageResponse<UserDto> getUsersPage(int page, int size, String search) {
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200), Sort.by(Sort.Direction.DESC, "id"));
+        String term = search == null ? "" : search.trim().toLowerCase();
+        Page<User> users;
+        if (term.isEmpty()) {
+            users = userRepo.findAll(pageable);
+        } else {
+            Long num = term.matches("\\d{1,18}") ? Long.valueOf(term) : -1L;
+            String like = "%" + term + "%";
+            String tgLike = "%" + term.replaceFirst("^@", "") + "%";
+            users = userRepo.search(num, like, tgLike, pageable);
+        }
+        List<Long> ids = users.getContent().stream().map(User::getId).toList();
+        java.util.Map<Long, List<UserPlanSubscription>> subsByUser = ids.isEmpty()
+                ? java.util.Map.of()
+                : userPlanSubscriptionRepo.findWithPlanByUserIds(ids).stream()
+                    .collect(Collectors.groupingBy(s -> s.getUser().getId()));
+        List<UserDto> content = users.getContent().stream()
+                .map(u -> withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of())))
+                .toList();
+        return new PageResponse<>(content, users.getNumber(), users.getSize(), users.getTotalElements(), users.getTotalPages());
     }
 
     public ResponseEntity<UserDto> getUserById(long id) {

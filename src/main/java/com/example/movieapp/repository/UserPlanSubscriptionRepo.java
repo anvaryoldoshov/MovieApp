@@ -19,6 +19,9 @@ public interface UserPlanSubscriptionRepo extends JpaRepository<UserPlanSubscrip
 
     List<UserPlanSubscription> findByUser_IdIn(Collection<Long> userIds);
 
+    @Query("SELECT s FROM UserPlanSubscription s JOIN FETCH s.user JOIN FETCH s.plan WHERE s.user.id IN :userIds")
+    List<UserPlanSubscription> findWithPlanByUserIds(@Param("userIds") Collection<Long> userIds);
+
     Optional<UserPlanSubscription> findByUser_IdAndPlan_Id(Long userId, Long planId);
 
     @Query("SELECT s FROM UserPlanSubscription s WHERE s.user.id = :userId " +

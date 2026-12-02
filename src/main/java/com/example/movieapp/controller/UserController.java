@@ -1,5 +1,6 @@
 package com.example.movieapp.controller;
 
+import com.example.movieapp.dto.PageResponse;
 import com.example.movieapp.dto.UserDto;
 import com.example.movieapp.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,13 @@ import java.util.List;
 public class UserController {
 
     private final UserService userService;
+
+    @GetMapping("/page")
+    public PageResponse<UserDto> getUsersPage(@RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "50") int size,
+                                              @RequestParam(required = false) String search) {
+        return userService.getUsersPage(page, size, search);
+    }
 
     @GetMapping("/{id}")
     public ResponseEntity<UserDto> getUserById(@PathVariable Long id) {
