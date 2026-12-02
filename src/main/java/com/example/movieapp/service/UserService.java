@@ -59,7 +59,7 @@ public class UserService {
 
     public ResponseEntity<List<UserDto>> getAllUsers() {
         List<User> users = userRepo.findAll();
-        java.util.Map<Long, List<UserPlanSubscription>> subsByUser = userPlanSubscriptionRepo.findAll().stream()
+        java.util.Map<Long, List<UserPlanSubscription>> subsByUser = userPlanSubscriptionRepo.findAllWithUserAndPlan().stream()
                 .collect(Collectors.groupingBy(s -> s.getUser().getId()));
         List<UserDto> userDtos = users.stream()
                 .map(u -> withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of())))

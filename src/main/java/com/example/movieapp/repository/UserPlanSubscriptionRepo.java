@@ -14,6 +14,9 @@ public interface UserPlanSubscriptionRepo extends JpaRepository<UserPlanSubscrip
 
     List<UserPlanSubscription> findByUser_Id(Long userId);
 
+    @Query("SELECT s FROM UserPlanSubscription s JOIN FETCH s.user JOIN FETCH s.plan")
+    List<UserPlanSubscription> findAllWithUserAndPlan();
+
     List<UserPlanSubscription> findByUser_IdIn(Collection<Long> userIds);
 
     Optional<UserPlanSubscription> findByUser_IdAndPlan_Id(Long userId, Long planId);

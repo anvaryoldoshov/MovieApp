@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface MovieAccessRepository extends JpaRepository<MovieAccess, Long> {
     boolean existsByUserIdAndMovieIdAndPaidTrue(Long userId, Long movieId);
 
+    @Query("SELECT m.user.id, m.movie.id, m.movie.title FROM MovieAccess m WHERE m.paid = true")
+    List<Object[]> findAllPaidUserSeriesPairs();
+
     @Query("SELECT DISTINCT m.user.id FROM MovieAccess m WHERE m.movie.id IN :seriesIds " +
             "AND m.paid = true AND (m.accessEndDate IS NULL OR m.accessEndDate >= CURRENT_DATE)")
     List<Long> findActivePaidUserIdsBySeriesIds(@Param("seriesIds") Collection<Long> seriesIds);

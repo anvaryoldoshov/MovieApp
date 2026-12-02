@@ -1,6 +1,7 @@
 package com.example.movieapp.service;
 
 import com.example.movieapp.dto.MySubscriptionDto;
+import com.example.movieapp.dto.SeriesDto;
 import com.example.movieapp.entities.MovieAccess;
 import com.example.movieapp.entities.Payment;
 import com.example.movieapp.enums.PaymentProvider;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -128,6 +130,17 @@ public class MovieAccessService {
 
     public List<MovieAccess> getAllMovies() {
         return movieAccessRepository.findAll();
+    }
+
+    public Map<Long, List<SeriesDto>> getPaidSeriesByUser() {
+        Map<Long, List<SeriesDto>> map = new HashMap<>();
+        for (Object[] row : movieAccessRepository.findAllPaidUserSeriesPairs()) {
+            SeriesDto dto = new SeriesDto();
+            dto.setId((Long) row[1]);
+            dto.setTitle((String) row[2]);
+            map.computeIfAbsent((Long) row[0], k -> new ArrayList<>()).add(dto);
+        }
+        return map;
     }
 
     @Transactional

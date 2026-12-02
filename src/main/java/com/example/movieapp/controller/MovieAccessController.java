@@ -84,14 +84,7 @@ public class MovieAccessController {
 
     @GetMapping("/all-with-series")
     public ResponseEntity<Map<Long, List<SeriesDto>>> getAllUsersWithSeriesAccess() {
-        List<MovieAccess> all = movieAccessService.getAllMovies();
-        Map<Long, List<SeriesDto>> map = all.stream()
-                .filter(MovieAccess::isPaid)
-                .collect(Collectors.groupingBy(
-                        ma -> ma.getUser().getId(),
-                        Collectors.mapping(ma -> seriesMapper.toDto(ma.getMovie()), Collectors.toList())
-                ));
-        return ResponseEntity.ok(map);
+        return ResponseEntity.ok(movieAccessService.getPaidSeriesByUser());
     }
 
 }
