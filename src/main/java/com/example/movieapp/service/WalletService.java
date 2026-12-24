@@ -43,6 +43,13 @@ public class WalletService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Map<Long, Long> balancesOf(java.util.Collection<Long> userIds) {
+        if (userIds.isEmpty()) return java.util.Map.of();
+        return walletRepo.findByUser_IdIn(userIds).stream()
+                .collect(java.util.stream.Collectors.toMap(w -> w.getUser().getId(), Wallet::getBalance));
+    }
+
+    @Transactional(readOnly = true)
     public WalletDto summary(Long userId) {
         return new WalletDto(balanceOf(userId), history(userId, 0, 5).content());
     }

@@ -15,8 +15,10 @@ public interface UserMapper {
     AuthResponse toAuthResponse(User user);
 
     @Mapping(target = "plans", ignore = true)
+    @Mapping(target = "walletBalance", ignore = true)
     UserDto toUserDto(User user);
 
     @Mapping(target = "plans", ignore = true)
+    @Mapping(target = "walletBalance", ignore = true)
     UserDto toDto(User updatedUser);
 }

@@ -31,6 +31,7 @@ public enum ErrorCode {
     PAYMENT_INVALID_REQUEST(6001, "To'lov ma'lumotlari noto'g'ri: subscriptionDays yoki seriesId ko'rsatilishi kerak"),
     WALLET_INSUFFICIENT_BALANCE(6002, "Balansda mablag' yetarli emas"),
     WALLET_INVALID_AMOUNT(6003, "Summa noto'g'ri: 1 000 so'mdan 10 000 000 so'mgacha bo'lishi kerak"),
+    WALLET_NOTE_REQUIRED(6004, "Balansni o'zgartirish sababini yozing"),
 
     // File (7000-7099)
     FILE_UPLOAD_FAILED(7001, "Faylni saqlashda xatolik yuz berdi"),
