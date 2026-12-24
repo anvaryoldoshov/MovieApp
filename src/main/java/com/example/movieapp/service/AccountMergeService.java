@@ -34,9 +34,11 @@ public class AccountMergeService {
     private EntityManager em;
 
     private final UserPlanService userPlanService;
+    private final WalletService walletService;
 
-    public AccountMergeService(UserPlanService userPlanService) {
+    public AccountMergeService(UserPlanService userPlanService, WalletService walletService) {
         this.userPlanService = userPlanService;
+        this.walletService = walletService;
     }
 
     public static boolean isTelegramOnly(User user) {
@@ -55,6 +57,8 @@ public class AccountMergeService {
         if (source == null || target == null) {
             throw new IllegalArgumentException("Foydalanuvchi topilmadi");
         }
+
+        walletService.transferAll(sourceId, targetId);
 
         for (String[] child : UNIQUE_CHILDREN) {
             String entity = child[0];

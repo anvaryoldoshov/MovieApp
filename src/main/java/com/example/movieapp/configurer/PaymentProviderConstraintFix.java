@@ -20,10 +20,12 @@ public class PaymentProviderConstraintFix implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        try {
-            jdbcTemplate.execute("ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_provider_check");
-        } catch (Exception e) {
-            log.warn("payments_provider_check cheklovini olib tashlab bo'lmadi: {}", e.getMessage());
+        for (String constraint : new String[]{"payments_provider_check", "payments_payment_type_check"}) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE payments DROP CONSTRAINT IF EXISTS " + constraint);
+            } catch (Exception e) {
+                log.warn("{} cheklovini olib tashlab bo'lmadi: {}", constraint, e.getMessage());
+            }
         }
     }
 }

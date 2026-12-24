@@ -51,10 +51,12 @@ class PaymentServiceNotificationHookTest {
     private PromoCodeService promoCodeService;
     @Mock
     private UserPlanService userPlanService;
+    @Mock
+    private WalletService walletService;
 
     private PaymentService newService() {
         return new PaymentService(paymentRepository, userRepo, seriesRepo, subscriptionPlanRepo,
-                movieAccessService, pixyService, userNotificationService, promoCodeService, userPlanService);
+                movieAccessService, pixyService, userNotificationService, promoCodeService, userPlanService, walletService);
     }
 
     @Test

@@ -2,7 +2,9 @@ package com.example.movieapp.repository;
 
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +17,10 @@ import java.util.Collection;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Optional<Payment> findByPixyHash(String pixyHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.id = :id")
+    Optional<Payment> findByIdForUpdate(@Param("id") Long id);
 
     @Query("SELECT DISTINCT p.user.id FROM Payment p WHERE p.status = :status " +
             "AND p.series.id IN :seriesIds AND p.user IS NOT NULL")
@@ -64,7 +70,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
                                                                  PaymentProvider provider, PaymentStatus status);
 
     @Query(value = "SELECT to_char(created_at, 'YYYY-MM') AS month, COUNT(*), COUNT(DISTINCT user_id), " +
-            "COALESCE(SUM(CASE WHEN provider = 'MANUAL' THEN amount / 100 ELSE ROUND(amount / 104.0) END), 0), " +
+            "COALESCE(SUM(CASE WHEN provider IN ('MANUAL', 'WALLET') THEN amount / 100 ELSE ROUND(amount / 104.0) END), 0), " +
             "COALESCE(SUM(amount / 100), 0), " +
             "COUNT(*) FILTER (WHERE provider = 'MANUAL'), " +
             "COALESCE(SUM(amount / 100) FILTER (WHERE provider = 'MANUAL'), 0) " +
@@ -73,10 +79,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Object[]> monthlyStatsBySeries(@Param("seriesId") Long seriesId);
 
     @Query(value = "SELECT COUNT(*), " +
-            "COALESCE(SUM(CASE WHEN provider = 'MANUAL' THEN amount / 100 ELSE ROUND(amount / 104.0) END), 0), " +
+            "COALESCE(SUM(CASE WHEN provider IN ('MANUAL', 'WALLET') THEN amount / 100 ELSE ROUND(amount / 104.0) END), 0), " +
             "COUNT(*) FILTER (WHERE created_at >= date_trunc('month', LOCALTIMESTAMP)), " +
-            "COALESCE(SUM(CASE WHEN provider = 'MANUAL' THEN amount / 100 ELSE ROUND(amount / 104.0) END) " +
+            "COALESCE(SUM(CASE WHEN provider IN ('MANUAL', 'WALLET') THEN amount / 100 ELSE ROUND(amount / 104.0) END) " +
             "FILTER (WHERE created_at >= date_trunc('month', LOCALTIMESTAMP)), 0) " +
-            "FROM payments WHERE status = 'PAID'", nativeQuery = true)
+            "FROM payments WHERE status = 'PAID' AND payment_type <> 'WALLET_TOPUP'", nativeQuery = true)
     List<Object[]> salesSummary();
 }

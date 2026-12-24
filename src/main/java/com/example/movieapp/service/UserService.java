@@ -38,6 +38,7 @@ public class UserService {
     private final UserMapper userMapper;
     private final RefreshTokenRepository refreshTokenRepository;
     private final UserDeviceRepository userDeviceRepository;
+    private final WalletService walletService;
     private final MovieAccessRepository movieAccessRepository;
     private final PaymentRepository paymentRepository;
     private final UserPlanSubscriptionRepo userPlanSubscriptionRepo;
@@ -145,6 +146,7 @@ public class UserService {
         userDeviceRepository.deleteByUser(user);
         movieAccessRepository.deleteByUserId(user.getId());
         userPlanSubscriptionRepo.deleteAll(userPlanSubscriptionRepo.findByUser_Id(user.getId()));
+        walletService.deleteForUser(user.getId());
         paymentRepository.deleteByUserId(user.getId());
         commentService.deleteByUser(user.getId());
         reminderService.deleteByUser(user.getId());

@@ -19,4 +19,6 @@ public class CreatePaymentOrderResponse {
     private Long amount;            // jami tiyin
     private PaymentProvider provider;
     private String payUrl;
+    private Boolean paidFromBalance; // balansdan to'langan bo'lsa true, kirish darhol berilgan
+    private Long balanceInSom;       // balansdan to'langandan keyingi qoldiq
 }
