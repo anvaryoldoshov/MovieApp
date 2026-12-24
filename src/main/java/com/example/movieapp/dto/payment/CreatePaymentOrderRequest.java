@@ -8,4 +8,9 @@ public class CreatePaymentOrderRequest {
     private Long subscriptionPlanId; // Obuna to'lovi uchun; individual serialda null
     private Integer durationMonths;  // 1 yoki 3
     private String promoCode;        // ixtiyoriy
+    private String payWith;          // "BALANCE" - balansdan, aks holda Pixy orqali
+
+    public boolean isFromBalance() {
+        return "BALANCE".equalsIgnoreCase(payWith);
+    }
 }

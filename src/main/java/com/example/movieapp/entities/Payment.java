@@ -59,6 +59,9 @@ public class Payment {
 
     private Long discountAmount;
 
+    /** Balansni to'ldirish to'lovida balansga tushadigan summa (so'mda, komissiyasiz). */
+    private Long walletAmount;
+
     /** Qo'lda (MANUAL) to'lovni kiritgan admin email'i. */
     private String createdBy;
 

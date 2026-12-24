@@ -44,8 +44,9 @@ public class PixyController {
         }
 
         if ("paid".equalsIgnoreCase(status)) {
-            paymentService.activateAccess(payment);
-            log.info("Pixy to'lov tasdiqlandi: paymentId={}", payment.getId());
+            if (paymentService.confirmPaid(payment.getId())) {
+                log.info("Pixy to'lov tasdiqlandi: paymentId={}", payment.getId());
+            }
         } else {
             log.warn("Pixy webhook: noma'lum status={}, paymentId={}", status, payment.getId());
         }

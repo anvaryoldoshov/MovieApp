@@ -38,6 +38,7 @@ public class UserService {
     private final UserMapper userMapper;
     private final RefreshTokenRepository refreshTokenRepository;
     private final UserDeviceRepository userDeviceRepository;
+    private final WalletService walletService;
     private final MovieAccessRepository movieAccessRepository;
     private final PaymentRepository paymentRepository;
     private final UserPlanSubscriptionRepo userPlanSubscriptionRepo;
@@ -89,8 +90,13 @@ public class UserService {
                 ? java.util.Map.of()
                 : userPlanSubscriptionRepo.findWithPlanByUserIds(ids).stream()
                     .collect(Collectors.groupingBy(s -> s.getUser().getId()));
+        java.util.Map<Long, Long> balances = walletService.balancesOf(ids);
         List<UserDto> content = users.getContent().stream()
-                .map(u -> withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of())))
+                .map(u -> {
+                    UserDto dto = withPlans(userMapper.toDto(u), subsByUser.getOrDefault(u.getId(), List.of()));
+                    dto.setWalletBalance(balances.getOrDefault(u.getId(), 0L));
+                    return dto;
+                })
                 .toList();
         return new PageResponse<>(content, users.getNumber(), users.getSize(), users.getTotalElements(), users.getTotalPages());
     }
@@ -98,6 +104,7 @@ public class UserService {
     public ResponseEntity<UserDto> getUserById(long id) {
         User user = userRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         UserDto dto = withPlans(userMapper.toDto(user), userPlanSubscriptionRepo.findByUser_Id(user.getId()));
+        dto.setWalletBalance(walletService.balanceOf(user.getId()));
         return ResponseEntity.ok().body(dto);
     }
 
@@ -145,6 +152,7 @@ public class UserService {
         userDeviceRepository.deleteByUser(user);
         movieAccessRepository.deleteByUserId(user.getId());
         userPlanSubscriptionRepo.deleteAll(userPlanSubscriptionRepo.findByUser_Id(user.getId()));
+        walletService.deleteForUser(user.getId());
         paymentRepository.deleteByUserId(user.getId());
         commentService.deleteByUser(user.getId());
         reminderService.deleteByUser(user.getId());

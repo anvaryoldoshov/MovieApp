@@ -22,6 +22,7 @@ public class UserDto {
     private LocalDate subscriptionStartDate;
     private LocalDate subscriptionEndDate;
     private List<PlanSubscription> plans; // faol tarif obunalari
+    private Long walletBalance; // ilova balansi (so'm)
 
     @Data
     @Builder

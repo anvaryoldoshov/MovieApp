@@ -2,6 +2,7 @@ package com.example.movieapp.service;
 
 import com.example.movieapp.dto.payment.CreatePaymentOrderRequest;
 import com.example.movieapp.dto.payment.CreatePaymentOrderResponse;
+import com.example.movieapp.dto.wallet.WalletTopupResponse;
 import com.example.movieapp.entities.Payment;
 import com.example.movieapp.entities.PromoCode;
 import com.example.movieapp.entities.Series;
@@ -37,6 +38,7 @@ public class PaymentService {
     private final UserNotificationService userNotificationService;
     private final PromoCodeService promoCodeService;
     private final UserPlanService userPlanService;
+    private final WalletService walletService;
 
     public PaymentService(PaymentRepository paymentRepository,
                           UserRepo userRepo,
@@ -46,7 +48,8 @@ public class PaymentService {
                           @Lazy PixyService pixyService,
                           UserNotificationService userNotificationService,
                           PromoCodeService promoCodeService,
-                          UserPlanService userPlanService) {
+                          UserPlanService userPlanService,
+                          WalletService walletService) {
         this.paymentRepository = paymentRepository;
         this.userRepo = userRepo;
         this.seriesRepo = seriesRepo;
@@ -56,11 +59,15 @@ public class PaymentService {
         this.userNotificationService = userNotificationService;
         this.promoCodeService = promoCodeService;
         this.userPlanService = userPlanService;
+        this.walletService = walletService;
     }
 
     @Transactional
     public CreatePaymentOrderResponse createOrder(CreatePaymentOrderRequest request, Long userId) {
         Pricing pricing = price(request, userId);
+        if (pricing.fromBalance()) {
+            return payFromBalance(pricing);
+        }
 
         Payment payment = Payment.builder()
                 .user(pricing.user())
@@ -89,6 +96,76 @@ public class PaymentService {
         return toResponse(pricing, payment.getId(), payUrl);
     }
 
+    /** Balansdan to'lov: komissiyasiz, pul darhol yechiladi va kirish shu tranzaksiyada beriladi. */
+    private CreatePaymentOrderResponse payFromBalance(Pricing pricing) {
+        Payment payment = paymentRepository.save(Payment.builder()
+                .user(pricing.user())
+                .series(pricing.series())
+                .subscriptionPlan(pricing.plan())
+                .amount(pricing.amountSom() * 100)
+                .status(PaymentStatus.PENDING)
+                .provider(PaymentProvider.WALLET)
+                .paymentType(pricing.plan() != null ? PaymentType.SUBSCRIPTION : PaymentType.INDIVIDUAL_SERIES)
+                .subscriptionDays(pricing.durationMonths() * 30)
+                .promoCode(pricing.promo())
+                .discountAmount(pricing.promo() != null ? pricing.discountSom() : null)
+                .build());
+
+        long balanceAfter = walletService.debitPurchase(payment, pricing.amountSom()).getBalanceAfter();
+        activateAccess(payment);
+        log.info("Balansdan xarid: paymentId={}, userId={}, {} so'm, qolgan balans={}",
+                payment.getId(), pricing.user().getId(), pricing.amountSom(), balanceAfter);
+
+        CreatePaymentOrderResponse response = toResponse(pricing, payment.getId(), null);
+        response.setPaidFromBalance(true);
+        response.setBalanceInSom(balanceAfter);
+        return response;
+    }
+
+    /** Balansni to'ldirish uchun Pixy to'lovi yaratadi; to'lov tasdiqlangach summa balansga tushadi. */
+    @Transactional
+    public WalletTopupResponse createTopup(Long userId, Long amountSom) {
+        WalletService.validateTopupAmount(amountSom);
+        User user = userRepo.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User topilmadi: " + userId));
+        long commissionSom = amountSom * 4 / 100;
+        long totalSom = amountSom + commissionSom;
+
+        Payment payment = paymentRepository.save(Payment.builder()
+                .user(user)
+                .amount(totalSom * 100)
+                .walletAmount(amountSom)
+                .status(PaymentStatus.PENDING)
+                .provider(PaymentProvider.PIXY)
+                .paymentType(PaymentType.WALLET_TOPUP)
+                .build());
+        log.info("Balans to'ldirish order yaratildi: id={}, user={}, {} so'm (+{} komissiya)",
+                payment.getId(), userId, amountSom, commissionSom);
+
+        String payUrl = pixyService.createPayment(payment, totalSom);
+        return WalletTopupResponse.builder()
+                .orderId(payment.getId())
+                .amountInSom(amountSom)
+                .commissionInSom(commissionSom)
+                .totalInSom(totalSom)
+                .payUrl(payUrl)
+                .build();
+    }
+
+    /**
+     * To'lov tizimi tasdiqlaganda chaqiriladi. To'lov qatori qulflanadi, shuning uchun bir vaqtda kelgan
+     * takroriy callback'lar kirishni yoki balansni ikki marta bermaydi.
+     */
+    @Transactional
+    public boolean confirmPaid(Long paymentId) {
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
+        if (payment == null || payment.getStatus() == PaymentStatus.PAID) {
+            return false;
+        }
+        activateAccess(payment);
+        return true;
+    }
+
     /** Order yaratmasdan narxni (promokod chegirmasi bilan) hisoblab beradi */
     @Transactional(readOnly = true)
     public CreatePaymentOrderResponse quote(CreatePaymentOrderRequest request, Long userId) {
@@ -97,7 +174,7 @@ public class PaymentService {
 
     private record Pricing(User user, Series series, SubscriptionPlan plan, int durationMonths,
                            long originalSom, PromoCode promo, long discountSom,
-                           long baseSom, long commissionSom, long amountSom) {
+                           long baseSom, long commissionSom, long amountSom, boolean fromBalance) {
     }
 
     private Pricing price(CreatePaymentOrderRequest request, Long userId) {
@@ -132,10 +209,11 @@ public class PaymentService {
             discountSom = promoCodeService.discountFor(promo, originalSom);
         }
 
+        boolean fromBalance = request.isFromBalance();
         long baseSom = originalSom - discountSom;
-        long commissionSom = baseSom * 4 / 100;
+        long commissionSom = fromBalance ? 0 : baseSom * 4 / 100;
         return new Pricing(user, series, plan, durationMonths, originalSom, promo, discountSom,
-                baseSom, commissionSom, baseSom + commissionSom);
+                baseSom, commissionSom, baseSom + commissionSom, fromBalance);
     }
 
     private CreatePaymentOrderResponse toResponse(Pricing p, Long orderId, String payUrl) {
@@ -150,13 +228,30 @@ public class PaymentService {
                 .commissionInSom(p.commissionSom())
                 .amountInSom(p.amountSom())
                 .amount(p.amountSom() * 100)
-                .provider(PaymentProvider.PIXY)
+                .provider(p.fromBalance() ? PaymentProvider.WALLET : PaymentProvider.PIXY)
                 .payUrl(payUrl)
                 .build();
     }
 
     @Transactional
     public void activateAccess(Payment payment) {
+        if (payment.getPaymentType() == PaymentType.WALLET_TOPUP) {
+            long amountSom = payment.getWalletAmount() != null ? payment.getWalletAmount() : Math.round(payment.getAmount() / 104.0);
+            var tx = walletService.creditTopup(payment, amountSom);
+            payment.setStatus(PaymentStatus.PAID);
+            paymentRepository.save(payment);
+            if (tx != null) {
+                userNotificationService.notifyUser(
+                        payment.getUser(),
+                        "WALLET_TOPUP",
+                        "Balans to'ldirildi",
+                        String.format("Balansingizga %,d so'm qo'shildi. Joriy balans: %,d so'm",
+                                amountSom, tx.getBalanceAfter()).replace(',', ' '),
+                        null
+                );
+            }
+            return;
+        }
         if (payment.getPaymentType() == PaymentType.SUBSCRIPTION) {
             // ── OBUNA AKTIVATSIYASI ─────────────────────────────────────
             // Tarif obunasi UserPlanSubscription'ga yoziladi; muddati tugamagan bo'lsa qolgan kunlar ustiga qo'shiladi.
